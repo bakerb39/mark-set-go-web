@@ -1,0 +1,19 @@
+/* Continue the estate palette in the default workspace. Leave customized themes and Reader geometry alone. */
+html[data-msg-experience-theme="default"] body:has(#estate-shell) .site-header{
+ background:linear-gradient(#362216,#1a100d)!important;border-bottom:1px solid #ac8249!important
+}
+html body:has(#estate-shell) .site-header a.brand{color:#fee1ab!important}
+#great-books-groups [hidden]{display:none!important}
+html[data-msg-experience-theme="default"] #app:not(:has(.reader-page-panel)){
+ --msg-theme-accent:#633d23;--msg-theme-accent-dark:#352116;--msg-theme-gold:#be9257;
+ --msg-theme-surface:#fffaf0;--msg-theme-border:#dac6a7;--msg-theme-soft:#efe5d2;
+}
+html[data-msg-experience-theme="default"] #app:not(:has(.reader-page-panel)) > :is(.panel,.platform-page,.my-library-hub){
+ background:#fffaf0!important;border-color:#d9c7a8!important
+}
+html[data-msg-experience-theme="default"] #app:not(:has(.reader-page-panel)) :is(h1,h2){
+ font-family:Georgia,serif!important;color:#452b1d
+}
+html[data-msg-experience-theme="default"] #app:not(:has(.reader-page-panel)) button.primary{
+ background:#53311e!important;border-color:#714727!important;color:#fff4df!important
+}

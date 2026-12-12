@@ -5,8 +5,8 @@
 <!-- MSG repair v7.2: exact theme owner + native bookmark -->
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<meta content="Mark, Set, Go! reading-speed test and reading accelerator." name="description"/>
-<title>Mark, Set, Go!</title>
+<meta content="The Reader Symposium — Great Books, reading practice and discussion." name="description"/>
+<title>The Reader Symposium</title>
 <meta name="msg-build" content="20260824-v2.5.1-emergency-shell-rescue"/>
 <script>if(window.parent!==window)document.documentElement.classList.add("msg-actual-frame-context");</script>
 <script>
@@ -196,7 +196,7 @@ iframe[title^="Reader 2"] {
 </head>
 <body>
 <header class="site-header">
-<a class="brand" data-action="home" href="#">Mark, Set, Go!</a>
+<a class="brand" href="#">The Reader Symposium</a>
 <nav aria-label="Main navigation">
 <button class="top-reader-return" data-action="reader" type="button" title="Return to the current reader"><span class="nav-icon" aria-hidden="true">↩</span> Reader</button>
 
@@ -207,7 +207,7 @@ iframe[title^="Reader 2"] {
 
   <button id="estate-entry" type="button" role="menuitem">
     <span class="menu-icon" aria-hidden="true">✦</span>
-    <span class="menu-copy"><strong>Scholarly Estate</strong><small>Explore six rooms · Experimental</small></span>
+    <span class="menu-copy"><strong>The Reader Symposium</strong><small>Explore the estate and Game Room</small></span>
   </button>
   <button data-action="my-library" type="button" role="menuitem">
     <span class="menu-icon icon-home">⌂</span>
@@ -269,7 +269,7 @@ iframe[title^="Reader 2"] {
         <span class="menu-icon icon-notes">✎</span>
         <span class="menu-copy"><strong>Book Notes</strong><small>Notes connected to your reading</small></span>
       </button>
-      <button data-action="random-notes" type="button" role="menuitem">
+      <button data-random-notes-nav="1" data-action="random-notes" type="button" role="menuitem">
         <span class="menu-icon icon-random-notes">✦</span>
         <span class="menu-copy"><strong>Random Notes</strong><small>Ideas and notes not tied to a specific book</small></span>
       </button>
@@ -402,7 +402,7 @@ iframe[title^="Reader 2"] {
 </aside>
 <footer class="site-footer" id="msg-shared-bottom">
 <div class="site-footer-copy">
-<strong>Mark, Set, Go!</strong>
+<strong>The Reader Symposium</strong>
 <small>© 2026 Brian Baker. All rights reserved.</small>
 </div>
 <nav aria-label="Company information">
@@ -414,38 +414,12 @@ iframe[title^="Reader 2"] {
 <span class="site-footer-version">Early Access · v8.8.0</span>
 </footer>
 <script defer src="/button-feedback.js?v=8.6.8-visual-only"></script>
-<script>
-(() => {
-  const entry = document.getElementById('estate-entry');
-  entry.addEventListener('click', () => {
-    const menu = entry.closest('details');
-    menu.open = false;
-    menu.querySelector('summary').focus();
-    const modal = document.createElement('dialog');
-    modal.setAttribute('aria-label', 'Scholarly Estate');
-    modal.style.cssText = 'width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:0;margin:0;background:#091821';
-    const frame = document.createElement('iframe');
-    frame.title = 'Scholarly Estate';
-    frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
-    frame.src = '/estate.html';
-    modal.append(frame);
-    document.body.append(modal);
-    const receive = event => {
-      if (event.origin !== location.origin || event.source !== frame.contentWindow || !event.data?.estate) return;
-      const action = event.data.action;
-      if (action && !['my-library','msg-chat','reading-skills','mark-notebook','progress-awards','browse'].includes(action)) return;
-      modal.close();
-      if (action) document.querySelector('button[data-action="' + action + '"]')?.click();
-    };
-    window.addEventListener('message', receive);
-    modal.onclose = () => {
-      window.removeEventListener('message', receive);
-      modal.remove();
-    };
-    modal.showModal();
-    frame.focus();
-  });
-})();
-</script>
-</body>
-</html>
+<style>
+#estate-shell{width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;padding:0!important;margin:0!important;background:#140c08!important;border:0!important}
+#estate-shell iframe{display:block;border:0;width:100%;height:100%}
+body:has(#estate-shell[open]){overflow:hidden}
+.site-header a.brand{font:600 16px/1.05 Georgia,serif!important;white-space:normal!important;max-width:130px;cursor:pointer}
+</style>
+<link rel="stylesheet" href="/estate-workspace.css">
+<script defer src="/estate-bridge.js"></script>
+</body></html>
