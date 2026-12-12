@@ -35,18 +35,62 @@ h2{font-weight:400;margin:0 0 16px}
 #task:empty,#chairs:empty{display:none}
 @media(max-width:800px){nav{grid-template-columns:repeat(3,1fr);gap:6px}nav button{min-height:72px}header,footer{padding:12px}header{letter-spacing:.07em}footer{letter-spacing:.05em}section{padding-top:6px}#space{min-height:18vh}}
 @media(prefers-reduced-motion:no-preference){#vista svg{animation:arrive .7s ease-out}@keyframes arrive{from{opacity:.35;transform:scale(1.04)}}}
+
+body,dialog{background:#130f0c}
+#vista{overflow:hidden}
+#vista img{position:absolute;left:50%;top:50%;width:max(100vw,180dvh);height:auto;transform:translate(-50%,-25%)}
+#vista img.bottom{transform:translate(-50%,-75%)}
+#vista img.council{width:100%;height:100%;object-fit:cover;object-position:50% 36%;transform:translate(-50%,-50%)}
+header{background:linear-gradient(#0a0705cf,transparent);text-shadow:0 1px 3px black}
+section{background:linear-gradient(transparent,#0e0905ed);text-align:left;padding:8vh 5vw 18px}
+h1{font-size:clamp(34px,4.6vw,78px);margin:5px 0}
+#intro{margin:0 0 12px}
+#space{min-height:36vh}
+#chairs,#task{margin:8px 0;justify-content:start}
+button,input,#task{background:#19120de0}
+nav,footer{background:#100b08f7;padding:9px 4vw}
+nav{border-block:1px solid #be98674d}
+nav button,footer button,header button{border-color:transparent;background:transparent;min-height:42px;text-shadow:0 1px 3px #000}
+nav button{font-size:clamp(15px,1.25vw,22px)}
+nav span{display:none}
+button:hover,button[aria-current=true]{text-shadow:none}
+#chairs button{max-width:100%;overflow-wrap:anywhere}
+#owner,#task{overflow-wrap:anywhere}
+@media(min-width:801px) and (min-aspect-ratio: 7/5){
+ .discussion #space{min-height:28vh}
+ .discussion section{padding-top:4vh}
+ .discussion h1{font-size:38px}
+ .discussion #owner{display:none}
+ .discussion #intro{margin:0}
+ .discussion #chairs button{padding:8px 12px}
+}
+@media(max-aspect-ratio: 7/5), (max-width:800px){
+ main.discussion #vista{position:relative;order:0;aspect-ratio:16/9;flex:none}
+ main.discussion header{order:-1}
+ main.discussion #space{display:none}
+ main.discussion section{padding-top:10px;flex:1}
+}
+@media(max-width:800px){
+ #vista img:not(.council){left:50%;width:max(100vw,180dvh);top:50%}
+ #vista img.gates{left:calc(50% - 28dvh)}
+ section{padding-bottom:8px}
+ #intro{font-size:16px}
+ nav,footer{padding:4px}
+ #space{min-height:30vh}
+}
+@media(prefers-reduced-motion:no-preference){#vista img{animation:reveal .65s ease-out}@keyframes reveal{from{opacity:0}}}
 </style>
 <main>
 <div id="vista" aria-hidden="true"></div>
 <header><button id="back">← Return to app</button>Mark, Set, Go!<button id="edit">Personalize</button></header>
-<section>
+<div id="space"></div><section>
 <small id="owner"></small>
 <h1 tabindex="-1"></h1>
 <p id="intro"></p>
 <div id="chairs"></div><div id="task" aria-live="polite"></div>
 <button class="gold" id="openRoom"></button>
 </section>
-<div id="space"></div>
+
 <nav aria-label="Visit a room"></nav>
 <footer><button id="home">⌂ Estate grounds</button><span id="status">Evening edition</span><button id="next">Next room →</button></footer>
 </main>
@@ -109,8 +153,8 @@ rooms.forEach(([name],i)=>{
 });
 function visit(i){
  room=i;
- const [title,description,action]=rooms[i]||['The Scholarly Estate','Six rooms for a life of reading.','Enter the Grand Library'];
- $('#owner').textContent=profile.reader?profile.reader+'’s estate':'Mark, Set, Go!  ✦  The estate';
+ const [title,description,action]=rooms[i]||['The Scholarly Estate','Choose a room or join the evening’s discussion.','Meet the Council →'];
+ $('#owner').textContent=profile.reader?profile.reader+'’s estate':'Mark, Set, Go!  ✦  Private grounds';
  $('h1').textContent=title;
  $('#intro').textContent=description;
  $('#openRoom').textContent=action;
@@ -133,41 +177,19 @@ function leave(action){
 $('#back').onclick=()=>leave(null);
 $('#home').onclick=()=>visit(-1);
 $('#next').onclick=()=>visit((room+1)%rooms.length);
-$('#openRoom').onclick=()=>room<0?visit(0):leave(rooms[room][3]);
+$('#openRoom').onclick=()=>room<0?visit(1):leave(rooms[room][3]);
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!$('dialog').open)leave(null);
 });
 </script>
 <script>
-// A layered evening landscape with a different architectural frame in each room.
 function paint(i){
- const repeat=(n,fn)=>Array.from({length:n},(_,j)=>fn(j)).join('');
- const rect=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
- const ink='#081720',gold='#e6b36b',stone='#233542';
- const arch=(x,y,w,h,c)=>`<path fill="${c}" stroke="#b48b59" stroke-width="2" d="M${x} ${y+h}V${y+w/2}a${w/2} ${w/2} 0 0 1 ${w} 0V${y+h}Z"/>`;
- const windowAt=(x,y)=>arch(x,y,32,72,'url(#light)')+rect(x+14,y,4,72,ink)+rect(x,y+25,32,4,ink);
- const tower=(x,y,w,h)=>rect(x,y,w,h,stone)+`<path d="M${x-12} ${y}l${w/2+12} -90 ${w/2+12} 90Z" fill="${ink}" stroke="#be9867"/>`+
- repeat(Math.floor(w/55),j=>windowAt(x+13+j*55,y+18))+rect(x-6,y+98,w+12,7,'#a98659')+
- repeat(Math.floor(w/55),j=>windowAt(x+13+j*55,y+122));
- const shelves=repeat(9,j=>repeat(16,k=>rect(8+k*17,60+j*71+(k*37+j*13)%23,14,62-(k*37+j*13)%23,['#884c3b','#967044','#315257','#62404a'][(k*3+j)%4]))+rect(0,122+j*71,285,8,'#a47a47'));
- const side=i===0?shelves:i===5?repeat(3,j=>arch(42,96+j*200,180,177,'#422c30')+`<g transform="translate(132 ${190+j*200}) rotate(${j*32})" fill="none" stroke="${gold}" stroke-width="4"><ellipse rx="60" ry="26"/><ellipse rx="26" ry="60"/><circle r="48"/><circle r="13" fill="${gold}"/></g>`):'';
- const scene=i<0? tower(300,500,800,230)+tower(260,435,165,290)+tower(975,435,165,290)+tower(590,410,220,310)+arch(642,510,116,206,ink)+arch(655,528,90,188,'url(#light)')+repeat(7,j=>rect(632-j*14,705+j*10,136+j*28,9,'#796559')):
- repeat(2,j=>`<g transform="translate(${j*1400} 0) scale(${j?-1:1} 1)">${rect(0,0,310,900,ink)+side+rect(290,0,65,790,stone)+rect(302,0,6,790,gold)+rect(340,0,4,790,gold)+rect(275,690,95,34,ink)}<path d="M310 490Q370 140 700 120V0H310Z" fill="${ink}" stroke="${gold}" stroke-width="7"/></g>`)+
- (i===4?`<g fill="none" stroke="${gold}" transform="translate(700 510) rotate(-24)"><circle r="175"/><ellipse rx="265" ry="90"/><ellipse rx="190" ry="140"/><circle cx="246" cy="34" r="15" fill="${gold}"/></g>`:
- (i===1?repeat(5,j=>arch(410+j*120,535-Math.sin(j*Math.PI/4)*65,100,200,'#562e30')+`<text x="${460+j*120}" y="${605-Math.sin(j*Math.PI/4)*65}" fill="${gold}" text-anchor="middle" font-size="26">${['I','II','III','IV','V'][j]}</text>`):'')+
- `<ellipse cx="700" cy="746" rx="470" ry="106" fill="#482a22" stroke="${gold}" stroke-width="6"/>
- <path d="M700 698Q620 663 550 675L484 760Q617 743 700 780Q793 744 916 760L850 675Q774 664 700 698" fill="#d6ad76" stroke="#6d472e" stroke-width="5"/>
- <path d="M700 698V780" stroke="#57362a" stroke-width="4"/>`+
- (i===3?'<path d="M880 725Q897 509 1030 446Q1028 590 880 725" fill="#ffdfaf"/>':i===2?repeat(4,j=>rect(350+j*6,612+j*24,160,22,j%2?gold:stone)):''));
- $('#vista').innerHTML=`<svg viewBox="0 0 1400 900" preserveAspectRatio="${i<0?'xMidYMid slice':'none'}" xmlns="http://www.w3.org/2000/svg">
- <defs>${[['sky','#071828', ['#bf805e','#bb6b55','#b79763','#c37751','#365695','#bf756a'][i]||'#bd8269'],['light','#b05929','#ffe6a4'],['shade','#05152000','#061620']].map(([id,a,b])=>`<linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join('')}</defs>
- ${rect(0,0,1400,900,'url(#sky)')}
- ${repeat(170,j=>`<circle cx="${j*479%1400}" cy="${j*j*13%496}" r="${j%3*.6+.45}" fill="#ffeabe"/>`)}
- <circle cx="${i<0?966:900}" cy="387" r="64" fill="#ffe6b3"/>
- ${repeat(3,k=>`<path fill="${['#484454','#2c3545','#132833'][k]}" d="M0 900${repeat(24,j=>'L'+j*63+' '+(430+k*79+Math.sin(j*17+k)*57+Math.sin(j*2)*28))}V900Z"/>`)}
- ${rect(0,690,1400,210,ink)}${scene}
- ${repeat(2,k=>repeat(6,j=>`<path fill="#06161d" d="M${k?1400-j*45:j*45} ${300+j*65}l-68 430h136Z"/>`))}
- ${rect(0,660,1400,240,'url(#shade)')}</svg>`;
+ const scene=new Image();
+ scene.alt='';
+ scene.src=['97d8','97d8','9a62','e117','e117','e9bd','e9bd'][i+1]+'.webp';
+ scene.className=i===1?'council':i===-1?'gates':[0,3,5].includes(i)?'bottom':'top';
+ $('main').classList.toggle('discussion',i===1);
+ $('#vista').replaceChildren(scene);
 }
 visit(-1);
 </script>
