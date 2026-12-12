@@ -205,6 +205,10 @@ iframe[title^="Reader 2"] {
 <div class="menu-popover library-nav-popover professional-library-menu" role="menu">
   <div class="menu-section-label">Library</div>
 
+  <button id="estate-entry" type="button" role="menuitem">
+    <span class="menu-icon" aria-hidden="true">✦</span>
+    <span class="menu-copy"><strong>Scholarly Estate</strong><small>Explore six rooms · Experimental</small></span>
+  </button>
   <button data-action="my-library" type="button" role="menuitem">
     <span class="menu-icon icon-home">⌂</span>
     <span class="menu-copy"><strong>Library Home</strong><small>Continue reading and manage your books</small></span>
@@ -410,5 +414,38 @@ iframe[title^="Reader 2"] {
 <span class="site-footer-version">Early Access · v8.8.0</span>
 </footer>
 <script defer src="/button-feedback.js?v=8.6.8-visual-only"></script>
+<script>
+(() => {
+  const entry = document.getElementById('estate-entry');
+  entry.addEventListener('click', () => {
+    const menu = entry.closest('details');
+    menu.open = false;
+    menu.querySelector('summary').focus();
+    const modal = document.createElement('dialog');
+    modal.setAttribute('aria-label', 'Scholarly Estate');
+    modal.style.cssText = 'width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:0;margin:0;background:#091821';
+    const frame = document.createElement('iframe');
+    frame.title = 'Scholarly Estate';
+    frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
+    frame.src = '/estate.html';
+    modal.append(frame);
+    document.body.append(modal);
+    const receive = event => {
+      if (event.origin !== location.origin || event.source !== frame.contentWindow || !event.data?.estate) return;
+      const action = event.data.action;
+      if (action && !['my-library','msg-chat','reading-skills','mark-notebook','progress-awards','browse'].includes(action)) return;
+      modal.close();
+      if (action) document.querySelector('button[data-action="' + action + '"]')?.click();
+    };
+    window.addEventListener('message', receive);
+    modal.onclose = () => {
+      window.removeEventListener('message', receive);
+      modal.remove();
+    };
+    modal.showModal();
+    frame.focus();
+  });
+})();
+</script>
 </body>
 </html>
