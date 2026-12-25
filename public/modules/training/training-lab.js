@@ -7,11 +7,11 @@
   'use strict';
   if (window.MarkSetGoTrainingLab) return;
 
-  const VERSION = '0.3.4-native-workspace-panel';
+  const VERSION = '0.4.0-timed-check';
   const STORAGE_KEY = 'markSetGoTrainingLabV1';
-  const runtime = { raf:0, timer:0, mode:'', startedAt:0, startIndex:0, startWpm:0, burstPhase:0, overlay:null, hud:null, session:null, scopedNodes:null, fixationCursor:0, peripheralCursor:0, fixationResizeObserver:null, fixationWindowResize:null };
+  const runtime = { dailyTimer:0, raf:0, timer:0, mode:'', startedAt:0, startIndex:0, startWpm:0, burstPhase:0, overlay:null, hud:null, session:null, scopedNodes:null, fixationCursor:0, peripheralCursor:0, fixationResizeObserver:null, fixationWindowResize:null };
   const DEFAULTS = {
-    baselineWpm: 300, comprehension: 85, trainingWpm: 330, stretchWpm: 390,
+    baselineWpm: null, comprehension: null, trainingWpm: 330, stretchWpm: 390,
     visualSpan: 3, fixationsPerLine: 4, regressionLevel: 'soft',
     sessions: [], assessments: [], preferences: { dailyMinutes: 15, comprehensionFloor: 85 }
   };
@@ -32,8 +32,19 @@
   ];
 
   function safeParse(raw, fallback){ try { return JSON.parse(raw) || fallback; } catch { return fallback; } }
-  function load(){ return {...DEFAULTS, ...safeParse(localStorage.getItem(STORAGE_KEY), {})}; }
-  function save(data){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {} }
+  function load(){
+    let saved;
+    try { saved=safeParse(localStorage.getItem(STORAGE_KEY), {}); } catch { saved={}; }
+    const progress={...DEFAULTS,...saved};
+    const first=progress.assessments.at(-1);
+    if(progress.baselineEffective==null){
+      progress.baselineWpm=first?.wpm ?? null;
+      progress.baselineEffective=first?.effective ?? null;
+    }
+    progress.comprehension=progress.assessments[0]?.comprehension ?? null;
+    return progress;
+  }
+  function save(data){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { notify("Storage unavailable. Results will last only for this visit."); } }
   let data = load();
   function $ (s, root=document){ return root.querySelector(s); }
   function $$ (s, root=document){ return [...root.querySelectorAll(s)]; }
@@ -89,6 +100,7 @@
     runtime.overlay=layer; return layer;
   }
   function clearRuntime(){
+    clearTimeout(runtime.dailyTimer);
     cancelAnimationFrame(runtime.raf); clearTimeout(runtime.timer); runtime.raf=0; runtime.timer=0;
     const r=reader(); if(r){ r.classList.remove('training-regression-soft','training-regression-medium','training-regression-strict'); wordNodes().forEach(n=>n.classList.remove('tl-read','tl-fixation-active','tl-peripheral-word','tl-peripheral-center-word'));
     try { runtime.fixationResizeObserver?.disconnect(); } catch {}
@@ -265,9 +277,124 @@
     if(comp>=92) next=wpm*1.10; else if(comp>=floor) next=wpm*1.05; else if(comp>=75) next=wpm*.96; else next=wpm*.88;
     return Math.round(clamp(next,80,900)/5)*5;
   }
-  function submitAssessment(wpm,comp){
-    wpm=clamp(wpm,30,1200); comp=clamp(comp,0,100); const effective=effectiveRate(wpm,comp); const next=adaptiveRecommendation(wpm,comp);
-    data.baselineWpm=data.baselineWpm||wpm; data.comprehension=comp; data.trainingWpm=next; data.stretchWpm=Math.round(next*1.15/5)*5; data.assessments.unshift({at:new Date().toISOString(),wpm,comprehension:comp,effective,next}); data.assessments=data.assessments.slice(0,100); save(data); renderProgress(); return {wpm,comp,effective,next};
+  function submitAssessment(wpm,comp,timing){
+    const valid = value => typeof value==='number' || (typeof value==='string' && value.trim()!=='');
+    if(!valid(wpm) || !valid(comp) || !(wpm>=30 && wpm<=1200 && comp>=0 && comp<=100)) return null;
+    wpm=Number(wpm);
+    comp=Number(comp);
+    const effective=effectiveRate(wpm,comp);
+    const next=adaptiveRecommendation(wpm,comp);
+    const result={at:new Date().toISOString(),wpm,comprehension:comp,effective,next,
+      source:timing?'timed':'manual',...timing};
+    if(!data.assessments.length){
+      data.baselineWpm=wpm;
+      data.baselineEffective=effective;
+    }
+    data.comprehension=comp;
+    data.trainingWpm=next;
+    data.stretchWpm=Math.min(900,Math.round(next*1.15/5)*5);
+    data.assessments.unshift(result);
+    data.assessments=data.assessments.slice(0,100);
+    save(data);
+    renderToday();
+    renderProgress();
+    dispatch('marksetgo:training-assessment',{...result});
+    return {wpm,comp,effective,next};
+  }
+
+  function startDiagnostic(){
+    if(typeof state==='undefined' || !reader() || !state.words?.length) return notifyNeedReader();
+    const mode=$('#mode-select')?.value || state.renderedMode;
+    if(state.manualPaceEnabled || ['manual','two-column'].includes(mode)){
+      return notify('Choose a timed Reader mode such as Highlight first.');
+    }
+    if(!$('#start-reader') || $('#start-reader').disabled){
+      return notify('Pause the Reader before starting a timed check.');
+    }
+    const words=state.words;
+    const start=currentIndex();
+    if(words.length-start<30) return notify('Choose a passage with at least 30 words left.');
+    const returnToWorkspace=Boolean(window.MSGTrainingLabFrameHost?.isConnected);
+    clearRuntime();
+    closeLab();
+    const started=performance.now();
+    startReaderIfPossible();
+    if(!$('#pause-reader') || $('#pause-reader').disabled) return notify('Start a timed Reader mode first.');
+    const token=state.runToken;
+    runtime.mode='diagnostic';
+    const panel=hud('Timed check','Read normally. Recall follows in 30 seconds.');
+    const stop=$('[data-tl-stop]',panel);
+    stop.textContent='Cancel check';
+    stop.addEventListener('click',()=>{
+      if(state.words===words && state.runToken===token)pauseReaderIfPossible();
+    });
+    function tick(){
+      const elapsed=(performance.now()-started)/1000;
+      const end=Math.min(words.length,currentIndex());
+      const finished=end===words.length;
+      if(state.words!==words || (!finished && token!==state.runToken) || document.hidden || elapsed>33){
+        if(state.words===words && state.runToken===token)pauseReaderIfPossible();
+        clearRuntime();
+        return notify('Timed check interrupted. No score recorded.');
+      }
+      if(!finished && elapsed<30){
+        $('small',panel).textContent='Read normally · '+Math.ceil(30-elapsed)+' seconds left';
+        runtime.timer=setTimeout(tick,200);
+        return;
+      }
+      pauseReaderIfPossible();
+      clearRuntime();
+      const wordCount=end-start;
+      const wpm=Math.round(wordCount*60/elapsed);
+      if(elapsed<5 || wordCount<10 || wpm<30 || wpm>1200){
+        return notify('Too little continuous reading to score. Try a longer passage.');
+      }
+      const metrics={wordCount,seconds:Number(elapsed.toFixed(2)),mode};
+      if(returnToWorkspace)window.MSGWorkspaceExperiment?.openLearning?.('training');
+      reviewDiagnostic(words.slice(start,end).join(' '),wpm,metrics);
+    }
+    tick();
+  }
+
+  function reviewDiagnostic(passage,wpm,metrics){
+    openLab('today');
+    const box=$('#tl-diagnostic');
+    box.innerHTML=`<h4>${metrics.wordCount} words in ${metrics.seconds} seconds · ${wpm} WPM</h4>
+      <label class="tl-field">Recall the main idea and two details without looking back.
+        <textarea rows="3" required></textarea>
+      </label>
+      <button class="tl-primary" type="button">Compare with passage</button>
+      <form hidden>
+        <p class="tl-passage"></p>
+        <label class="tl-field">How much did you recall accurately? (%)
+          <input type="number" min="0" max="100" required>
+        </label>
+        <button class="tl-primary" type="submit">Save self-assessment</button>
+      </form>
+      <button type="button" class="tl-secondary" data-tl-discard>Discard check</button>`;
+    $('[data-tl-discard]',box).onclick=()=>{
+      box.textContent='';
+      renderToday();
+    };
+    const recall=$('textarea',box);
+    const form=$('form',box);
+    $('button',box).onclick=event=>{
+      if(!recall.value.trim())return recall.focus();
+      event.currentTarget.hidden=true;
+      recall.readOnly=true;
+      $('.tl-passage',box).textContent=passage;
+      form.hidden=false;
+      $('input',form).focus();
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const score=submitAssessment(wpm,$('input',form).value,metrics);
+      if(!score)return;
+      box.textContent='';
+      renderToday();
+      openLab('progress');
+    };
+    recall.focus();
   }
   function recordSession(extra={}){ data.sessions.unshift({at:new Date().toISOString(),...extra}); data.sessions=data.sessions.slice(0,200); save(data); renderProgress(); }
 
@@ -422,17 +549,17 @@
     if($('#training-lab-shell'))return;
     const shell=document.createElement('div'); shell.id='training-lab-shell'; shell.className='training-lab-shell'; shell.hidden=true;
     shell.innerHTML=`<section class="training-lab-dialog" role="dialog" aria-modal="true" aria-labelledby="training-lab-title"><header class="training-lab-header"><div><div class="training-lab-eyebrow">Reading Performance</div><h2 id="training-lab-title">Training Lab</h2><p>Train speed, eye movement, comprehension and retention — not WPM alone.</p></div><button class="training-lab-close" data-tl-close aria-label="Close Training Lab">×</button></header><div class="training-lab-body"><nav class="training-lab-nav" aria-label="Training Lab sections"><button data-tl-view="today" class="is-active">Today</button><button data-tl-view="eyes">Eye Training</button><button data-tl-view="speed">Speed</button><button data-tl-view="comprehension">Comprehension</button><button data-tl-view="advanced">Advanced</button><button data-tl-view="progress">Progress</button></nav><main class="training-lab-main">
-      <section class="training-lab-view" id="training-view-today"><h3>Today's training</h3><p class="training-lab-sub">A guided 15-minute session built from the same exercises you can run individually.</p><div class="tl-hero"><div class="tl-hero-row"><div><h4>Train me to read faster</h4><p>The Lab will work slightly above your comfortable pace while keeping comprehension as the governing metric.</p></div><button class="tl-primary" id="tl-start-daily">Start today's training</button></div></div><div id="tl-today-metrics" class="tl-metrics"></div><div id="tl-session-plan"></div></section>
+      <section class="training-lab-view" id="training-view-today"><h3>Today's training</h3><div class="tl-card" id="tl-diagnostic"></div><p class="training-lab-sub">A guided 15-minute session built from the same exercises you can run individually.</p><div class="tl-hero"><div class="tl-hero-row"><div><h4>Train me to read faster</h4><p>The Lab will work slightly above your comfortable pace while keeping comprehension as the governing metric.</p></div><button class="tl-primary" id="tl-start-daily">Start today's training</button></div></div><div id="tl-today-metrics" class="tl-metrics"></div><div id="tl-session-plan"></div></section>
       <section class="training-lab-view" id="training-view-eyes" hidden><h3>Eye Training</h3><p class="training-lab-sub">Practice efficient fixation patterns, useful visual span and forward reading.</p><div class="tl-grid">${exerciseCards('eyes')}</div></section>
-      <section class="training-lab-view" id="training-view-speed" hidden><h3>Speed Training</h3><p class="training-lab-sub">Use progressive overload while preserving thought-sized language units.</p><div class="tl-grid">${exerciseCards('speed')}</div><div class="tl-card" style="margin-top:16px"><h4>Record a comprehension check</h4><p>Use this after a timed section or quiz. The next training speed is calculated from comprehension, not raw speed.</p><div class="tl-form-row"><div class="tl-field"><label>WPM</label><input id="tl-assess-wpm" type="number" min="30" max="1200"></div><div class="tl-field"><label>Comprehension %</label><input id="tl-assess-comp" type="number" min="0" max="100" value="85"></div><button class="tl-primary" id="tl-assess-submit">Calculate next pace</button></div><div id="tl-assess-result"></div></div></section>
+      <section class="training-lab-view" id="training-view-speed" hidden><h3>Speed Training</h3><p class="training-lab-sub">Use progressive overload while preserving thought-sized language units.</p><div class="tl-grid">${exerciseCards('speed')}</div><div class="tl-card" style="margin-top:16px"><h4>Record a comprehension check</h4><p>Use this after a timed section or quiz. The next training speed is calculated from comprehension, not raw speed.</p><div class="tl-form-row"><div class="tl-field"><label>WPM</label><input id="tl-assess-wpm" type="number" min="30" max="1200"></div><div class="tl-field"><label>Comprehension %</label><input id="tl-assess-comp" type="number" min="0" max="100" required></div><button class="tl-primary" id="tl-assess-submit">Calculate next pace</button></div><div id="tl-assess-result"></div></div></section>
       <section class="training-lab-view" id="training-view-comprehension" hidden><h3>Comprehension Training</h3><p class="training-lab-sub">Preview, predict and retrieve so faster reading remains meaningful reading.</p><div class="tl-grid">${exerciseCards('comprehension')}</div><div id="tl-comprehension-output"></div></section>
       <section class="training-lab-view" id="training-view-advanced" hidden><h3>Advanced Training</h3><p class="training-lab-sub">Hooks for semantic phrase boundaries and future difficulty-aware pacing.</p><div class="tl-grid">${exerciseCards('advanced')}</div><div class="tl-notice"><strong>Integration contract:</strong> listen for <code>marksetgo:training-ai-request</code> to connect Ask Mark or another AI endpoint. Return richer results through your app without coupling this module to a specific provider.</div></section>
-      <section class="training-lab-view" id="training-view-progress" hidden><h3>Progress</h3><p class="training-lab-sub">Verified performance emphasizes speed × comprehension.</p><div id="tl-progress-content"></div></section>
+      <section class="training-lab-view" id="training-view-progress" hidden><h3>Progress</h3><p class="training-lab-sub">Effective WPM is reading speed multiplied by self-reported comprehension.</p><div id="tl-progress-content"></div></section>
     </main></div></section>`;
     const embeddedHost=ensureAskBethTrainingView();
     (embeddedHost || document.body).appendChild(shell);
     if(embeddedHost)shell.classList.add('training-lab-embedded');
-    shell.addEventListener('click',onLabClick); $('[data-tl-close]',shell).onclick=closeLab; $('#tl-start-daily').onclick=startDailySession; $('#tl-assess-submit').onclick=()=>{const r=submitAssessment($('#tl-assess-wpm').value,$('#tl-assess-comp').value);$('#tl-assess-result').innerHTML=`<div class="tl-result"><strong>Verified rate: ${r.effective} effective WPM.</strong><br>Recommended next training pace: <strong>${r.next} WPM</strong>.</div>`;renderToday();};
+    shell.addEventListener('click',onLabClick); $('[data-tl-close]',shell).onclick=closeLab; $('#tl-start-daily').onclick=startDailySession; $('#tl-assess-submit').onclick=()=>{const r=submitAssessment($('#tl-assess-wpm').value,$('#tl-assess-comp').value);if(!r){$('#tl-assess-result').textContent='Enter 30–1200 WPM and a score from 0 to 100%.';return;}$('#tl-assess-comp').value='';$('#tl-assess-result').innerHTML=`<div class="tl-result"><strong>Effective rate: ${r.effective} effective WPM.</strong><br>Recommended next training pace: <strong>${r.next} WPM</strong>.</div>`;renderToday();};
     renderToday(); renderProgress();
   }
   function onLabClick(e){ const v=e.target.closest('[data-tl-view]');if(v){openLab(v.dataset.tlView);return;} const b=e.target.closest('[data-tl-run]');if(b){runExercise(b.dataset.tlRun);} }
@@ -494,10 +621,20 @@
     document.body.style.removeProperty('--training-lab-open');
   }
 
-  function renderToday(){ if(!$('#tl-today-metrics'))return; const last=data.assessments[0]; $('#tl-today-metrics').innerHTML=`<div class="tl-metric"><span>Baseline</span><strong>${Math.round(data.baselineWpm||300)}</strong><small>WPM</small></div><div class="tl-metric"><span>Training</span><strong>${Math.round(data.trainingWpm||330)}</strong><small>WPM</small></div><div class="tl-metric"><span>Stretch</span><strong>${Math.round(data.stretchWpm||390)}</strong><small>WPM</small></div><div class="tl-metric"><span>Verified rate</span><strong>${last?.effective||'—'}</strong><small>speed × comprehension</small></div>`;
+  function renderToday(){ if(!$('#tl-today-metrics'))return; const last=data.assessments[0];
+    const box=$('#tl-diagnostic');
+    if(!box.querySelector('form')){
+      box.innerHTML=`<h4>${last?'Check your pace':'Set your baseline'}</h4>
+        <p>Read for 30 seconds at your current Reader pace, then compare your recall with the passage. Only scores and timing are saved locally.</p>
+        <button class="tl-primary" type="button" id="tl-start-check">Start timed check</button>`;
+      $('#tl-start-check').onclick=startDiagnostic;
+    }
+    $('#tl-today-metrics').innerHTML=`<div class="tl-metric"><span>Baseline</span><strong>${data.baselineWpm ?? '—'}</strong><small>WPM</small></div><div class="tl-metric"><span>Training</span><strong>${Math.round(data.trainingWpm||330)}</strong><small>WPM</small></div><div class="tl-metric"><span>Stretch</span><strong>${Math.round(data.stretchWpm||390)}</strong><small>WPM</small></div><div class="tl-metric"><span>Effective rate</span><strong>${last?.effective??'—'}</strong><small>speed × comprehension</small></div>`;
     const steps=[['Warm-up','Normal reading at training pace','2 min'],['Fixation','Interior fixation targets','3 min'],['Phrase reading','Meaningful phrase presentation','3 min'],['Speed bursts','Short progressive overload','3 min'],['Recall','Retrieve key ideas','2 min'],['Comprehension','Record score and adapt pace','2 min']]; $('#tl-session-plan').innerHTML=`<div class="tl-session-steps">${steps.map((s,i)=>`<div class="tl-step"><span class="tl-step-number">${i+1}</span><div><strong>${s[0]}</strong><br><small>${s[1]}</small></div><small>${s[2]}</small></div>`).join('')}</div>`;
   }
-  function renderProgress(){ const box=$('#tl-progress-content');if(!box)return; const a=data.assessments.slice(0,8); const best=a.length?Math.max(...a.map(x=>x.effective||0)):0; const latest=a[0]; box.innerHTML=`<div class="tl-metrics"><div class="tl-metric"><span>Current training</span><strong>${data.trainingWpm||330}</strong><small>WPM</small></div><div class="tl-metric"><span>Comprehension</span><strong>${latest?latest.comprehension+'%':'—'}</strong><small>latest check</small></div><div class="tl-metric"><span>Best verified</span><strong>${best||'—'}</strong><small>effective WPM</small></div><div class="tl-metric"><span>Visual span</span><strong>${data.visualSpan||3}</strong><small>words</small></div></div>${a.length?`<div class="tl-card"><h4>Recent assessments</h4>${a.map(x=>`<div class="tl-step"><span class="tl-step-number">${x.comprehension}%</span><div><strong>${x.wpm} WPM → ${x.effective} verified</strong><br><small>${new Date(x.at).toLocaleString()}</small></div><small>next ${x.next}</small></div>`).join('')}</div>`:'<div class="tl-notice">No scored assessments yet. Complete a timed reading and enter the WPM + comprehension score under Speed.</div>'}`; }
+  function renderProgress(){ const box=$('#tl-progress-content');if(!box)return; const a=data.assessments.slice(0,8); const best=a.length?Math.max(...a.map(x=>x.effective||0)):0; const latest=a[0];
+    const delta=latest ? latest.effective-data.baselineEffective : 0;
+    box.innerHTML=`${latest?`<div class="tl-notice"><strong>${delta>0?'+':''}${delta} effective WPM from baseline</strong><br>${latest.comprehension<data.preferences.comprehensionFloor?'Try active recall before increasing speed.':'Practice phrase reading at your next pace.'} Aim for ${latest.next} WPM.</div>`:''}<div class="tl-metrics"><div class="tl-metric"><span>Current training</span><strong>${data.trainingWpm||330}</strong><small>WPM</small></div><div class="tl-metric"><span>Comprehension</span><strong>${latest?latest.comprehension+'%':'—'}</strong><small>latest check</small></div><div class="tl-metric"><span>Best of last 8</span><strong>${a.length?best:'—'}</strong><small>effective WPM</small></div><div class="tl-metric"><span>Visual span</span><strong>${data.visualSpan||3}</strong><small>words</small></div></div>${a.length?`<div class="tl-card"><h4>Recent assessments</h4>${a.map(x=>`<div class="tl-step"><span class="tl-step-number">${x.comprehension}%</span><div><strong>${x.wpm} WPM → ${x.effective} effective</strong><br><small>${new Date(x.at).toLocaleString()} · ${x.source==='timed'?escapeHtml(x.mode)+' · '+Number(x.wordCount)+' words':'manual'}</small></div><small>next ${x.next}</small></div>`).join('')}</div>`:'<div class="tl-notice">No scored assessments yet. Complete a timed reading and enter the WPM + comprehension score under Speed.</div>'}`; }
 
   function startDailySession(){
     if(!hasDocument())return notifyNeedReader(); closeLab(); clearRuntime(); runtime.session={step:0,startedAt:Date.now()}; setWpm(data.trainingWpm||330); notify('Training session started: 2-minute warm-up at training pace.'); startReaderIfPossible();
@@ -508,7 +645,7 @@
       {ms:130000,go:()=>{clearRuntime();runtime.mode='daily-burst';setWpm(data.stretchWpm||390);hud('Daily Training','Stretch pace · controlled overload');startReaderIfPossible();}},
       {ms:0,go:()=>{clearRuntime();promptRecall();recordSession({type:'daily',minutes:Math.round((Date.now()-runtime.session.startedAt)/6000)/10});}}
     ];
-    let i=0; const next=()=>{ if(i>=steps.length)return; const s=steps[i++]; s.go(); if(s.ms) runtime.timer=setTimeout(next,s.ms); }; next();
+    let i=0; const next=()=>{ if(i>=steps.length)return; const s=steps[i++]; s.go(); if(s.ms) runtime.dailyTimer=setTimeout(next,s.ms); }; next();
   }
 
   function boot(){
@@ -554,6 +691,6 @@
     dispatch('marksetgo:training-ready');
   }
 
-  window.MarkSetGoTrainingLab={version:VERSION,open:openLab,close:closeLab,run:runExercise,stop:clearRuntime,getProgress:()=>typeof structuredClone==='function'?structuredClone(data):JSON.parse(JSON.stringify(data)),recordAssessment:submitAssessment,setWpm};
+  window.MarkSetGoTrainingLab={version:VERSION,open:openLab,close:closeLab,run:runExercise,stop:clearRuntime,getProgress:()=>typeof structuredClone==='function'?structuredClone(data):JSON.parse(JSON.stringify(data)),recordAssessment:(wpm,comp)=>submitAssessment(wpm,comp),setWpm};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();

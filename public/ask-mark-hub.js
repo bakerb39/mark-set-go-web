@@ -332,7 +332,7 @@
           <button type="button" class="askmark-plus" data-askmark-more aria-label="Add context" title="Add context">＋</button>
           <label>
             <span class="sr-only">Ask Mark anything</span>
-            <textarea data-askmark-input rows="1" placeholder=""></textarea>
+            <textarea data-askmark-input rows="1" placeholder="Ask about a passage or your WPM…"></textarea>
           </label>
           <button type="button" class="askmark-send" data-askmark-send aria-label="Send to Ask Mark">➜</button>
           <div class="askmark-more-menu askmark-context-menu" data-askmark-more-menu hidden>
@@ -702,9 +702,27 @@
 
 
   function runSelectionAction(action, question = '') {
-    if (action === 'ask' && String(question || '').trim() && activeWholeArticleConversation()) {
-      void runWholeArticleFollowup(String(question).trim());
-      return;
+    if (action === 'ask' && question.trim()) {
+      // Resolve personal questions on this device before attaching passages,
+      // notes or article history. Keep metrics out of future API requests.
+      let answer;
+      try {
+        answer = window.MSGReaderIntelligence?.answer?.(question.trim());
+      } catch {
+        answer = 'I couldn’t read your local reading data. Please try again.';
+      }
+      if (answer) {
+        addUserMessage(question);
+        renderWholeArticleFollowup(addThinkingMessage(), {
+          heading: 'Your reading · On this device',
+          response: answer
+        });
+        return;
+      }
+      if (activeWholeArticleConversation()) {
+        void runWholeArticleFollowup(question.trim());
+        return;
+      }
     }
 
     const panel = getLegacySelectionPanel();
@@ -1189,15 +1207,6 @@
       if (!value) return;
       input.value = '';
       input.style.height = '';
-
-      // Analyze owns a whole-article conversation. Route follow-up questions
-      // directly from THIS threaded chat handler to the whole-article endpoint.
-      // If the reader highlighted a real passage, highlightOverride is true and
-      // the normal passage-selection Ask flow remains in control.
-      if (activeWholeArticleConversation()) {
-        void runWholeArticleFollowup(value);
-        return;
-      }
 
       runSelectionAction('ask', value);
     };

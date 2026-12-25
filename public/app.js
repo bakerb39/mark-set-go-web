@@ -5709,6 +5709,7 @@ function renderProfilePreferences() {
           <span class="unified-settings-sync-badge" data-user-settings-sync-badge>Checking sync…</span>
         </div>
 
+        ${window.MSGReaderIntelligence?.settings() || ""}
         <div class="unified-settings-category-grid" aria-label="Settings included">
           <article><strong>Appearance</strong><small>Theme, Visual Designer, interface text size</small></article>
           <article><strong>Reader defaults</strong><small>Mode, WPM, font, Book Pages, pointer and focus</small></article>
@@ -26704,6 +26705,7 @@ function renderSymposium() {
                 ${sharedContextText ? '<button type="button" data-symposium-context="shared">Use shared content</button>' : ''}
                 <button type="button" data-symposium-context="reading" ${readingContext.text ? '' : 'disabled'}>Use current reading</button>
                 <button type="button" data-symposium-context="none">Topic only</button>
+                <button type="button" data-private-reading-insights>My reading insights (private)</button>
               </div>
               <input id="symposium-context" type="hidden" value="${symposiumEscape(initialContextText)}">
               <p class="symposium-hint" id="symposium-context-label">${symposiumEscape(initialContextLabel)}${initialContextText ? ` · ${splitWords(initialContextText).length.toLocaleString()} words available` : ''}</p>
