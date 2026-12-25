@@ -87,6 +87,7 @@
             <span>Chatting as <strong data-msg-name></strong></span>
             <button class="msg-chat-link-button" data-msg-change-name type="button">Change</button>
           </div>
+          <button class="secondary" type="button" data-private-reading-insights>My reading insights (private)</button>
           <div class="msg-chat-conversations" data-msg-conversations></div>
         </aside>
 
@@ -150,6 +151,54 @@
     startTimers();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
+
+  // Keep personal metrics out of both the Chat composer and Symposium's
+  // saved context. Read them afresh when the reader requests each answer.
+  function openPrivateInsights(host) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'msg-chat-dialog';
+    dialog.setAttribute('aria-label', 'My reading insights');
+    dialog.innerHTML = `
+      <form method="dialog">
+        <h2>My reading insights</h2>
+        <p>Only you see these answers. They stay out of the discussion.</p>
+        <label>Explore your reading
+          <select style="width:100%;padding:8px;margin-block:8px">
+            <option value="">Reading summary</option>
+            <option>What is my current WPM?</option>
+            <option>Am I improving?</option>
+            <option>What reading mode works best for me?</option>
+            <option>What should I practice?</option>
+          </select>
+        </label>
+        <p role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
+        <div><button type="button" class="secondary">Refresh</button><button class="primary">Close</button></div>
+      </form>`;
+    const question = dialog.querySelector('select');
+    const output = dialog.querySelector('[role="status"]');
+    function refresh() {
+      let reader = window.MSGReaderIntelligence;
+      if (window.MSGWorkspacePane || window.__MSG_WORKSPACE_PANE__) {
+        try { reader = window.parent.MSGReaderIntelligence || reader; } catch {}
+      }
+      output.textContent = 'Reading insights are unavailable. Open a text in the Reader and refresh.';
+      if (!reader) return;
+      const answer = question.value ? reader.answer(question.value) : reader.summary();
+      if (answer) output.textContent = answer;
+    }
+    question.addEventListener('change', refresh);
+    dialog.querySelector('button[type="button"]').addEventListener('click', refresh);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    host.append(dialog);
+    dialog.showModal();
+    refresh();
+  }
+
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest?.('[data-private-reading-insights]');
+    const host = trigger?.closest('.msg-chat-page, .symposium-page');
+    if (host) openPrivateInsights(host);
+  });
 
   function q(selector) { return document.querySelector(`.msg-chat-page ${selector}`); }
 
